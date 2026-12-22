@@ -188,7 +188,7 @@ details.adv>summary{cursor:pointer;font-weight:700;min-height:44px;line-height:4
    ("cafeteria_v1"), así que al abrir este archivo se conservan.
    Escrito en JavaScript ES5 para que funcione en tabletas viejas.
    ===================================================================== */
-var VERSION="2.3";
+var VERSION="2.5";
 var K="cafeteria_v1",KB=K+"_antes_de_v2",KX=K+"_ilegible",KR=K+"_antes_de_cargar";
 var S=null,SAVEERR=0,LOADERR="",NOSAVE=0,FRESH=0,MIGRATED=null,AGG=null;
 var tab="orden",msg="",LASTRAW=null,LASTDAY="",MERGED=0;
@@ -344,9 +344,21 @@ function pickCli(sel,ctx,oid){var v=sel.value;
     if(c)flash("Ya existía: "+c.name);else{c={id:uid(),name:n,tel:"",note:""};S.clients.push(c);save();flash("Cliente nuevo: "+n)}
     v=c.id}
   if(ctx==="p"){setCid(oid,v);return}
+  if(ctx==="n"){ndCid=v;newDebt();return}
+  if(ctx==="y"){pyCid=v;payDlg(v);return}
   cCid=v;render()}
 function cName(id){if(!id)return "Sin cliente";var c=find(S.clients,id);return c?c.name:"(cliente borrado)"}
 function paid(d){var s=0;(d.pays||[]).forEach(function(p){s+=+p.a||0});return s}
+/* Cuenta por cliente: los pagos se aplican al total (deudas más antiguas primero); lo que sobra queda como saldo a favor */
+function antOf(cid){var s=0;S.debts.forEach(function(d){if(d.cid===cid&&d.ant)s+=paid(d)-d.amt});return r2(Math.max(0,s))}
+function openD(cid){return S.debts.filter(function(d){return d.cid===cid&&!d.ant&&d.amt-paid(d)>0.004}).sort(function(a,b){return a.t-b.t})}
+function useCredit(cid,t){var A=S.debts.filter(function(d){return d.cid===cid&&d.ant&&paid(d)-d.amt>0.004}).sort(function(a,b){return a.t-b.t}),used=0;
+  openD(cid).forEach(function(d){A.forEach(function(a){var r=r2(d.amt-paid(d)),c=r2(paid(a)-a.amt);if(r<=0.004||c<=0.004)return;var x=Math.min(r,c);d.pays.push({t:t,a:r2(x),cr:1,from:a.id});a.amt=r2(a.amt+x);used+=x})});return r2(used)}
+function clientPay(cid,v,pm){var t=Date.now(),left=r2(v),g=uid();
+  openD(cid).forEach(function(d){if(left<=0.004)return;var x=Math.min(r2(d.amt-paid(d)),left),p={t:t,a:r2(x),g:g};if(pm==="tr")p.pm="tr";d.pays.push(p);left=r2(left-x)});
+  if(left>0.004){var p2={t:t,a:left,g:g};if(pm==="tr")p2.pm="tr";S.debts.push({id:uid(),cid:cid,oid:"",amt:0,t:t,note:"Saldo a favor (anticipo)",ant:1,pays:[p2]})}
+  return left}
+function cliInfo(cid){var db=debtOf(cid),a=antOf(cid);return db>0.004?'<p class="sm" style="margin:4px 0 0">Debe <b class="fia">'+m(db)+'</b></p>':a>0.004?'<p class="sm" style="margin:4px 0 0">Tiene <b class="pos">'+m(a)+'</b> de saldo a favor</p>':''}
 function debtOf(cid){var s=0;S.debts.forEach(function(d){if(d.cid===cid)s+=d.amt-paid(d)});return r2(s)}
 function itemsTxt(o){return o.items.map(function(i){return i.d?"🏷️ "+esc(i.name)+" "+m(i.price*i.q):(i.q<0?"−"+(-i.q):i.q)+"× "+esc(i.name)+(i.dn?" ("+esc(i.dn)+")":"")+(i.price<0?" "+m(i.price*i.q):"")}).join(", ")}
 
@@ -376,7 +388,7 @@ function vOrden(){
   if(nMode)h+='<div class="tot neg"><span>Total a restar</span><span>'+m(-C.sub)+'</span></div>';
   else{var negs=r2(C.dis+C.sub-C.pos);if(negs<-0.004)h+='<div class="ln"><span class="t mut">Productos</span><span>'+m(C.pos)+'</span></div><div class="ln"><span class="t mut">Descuentos y montos negativos</span><span class="neg">'+m(negs)+'</span></div>';
     h+='<div class="tot"><span>Total</span><span>'+m(C.tot)+'</span></div>'}
-  h+='<label>Cliente</label>'+cSel(cCid,"pickCli(this,'o')",0,1);
+  h+='<label>Cliente</label>'+cSel(cCid,"pickCli(this,'o')",0,1)+(cCid?cliInfo(cCid):'');
   h+='<label>'+(nMode?"Motivo":"Notas")+'</label><input value="'+esc(cNote)+'" oninput="cNote=this.value" placeholder="'+(nMode?"Comanda repetida, cobro de más…":"Sin azúcar, leche deslactosada")+'">';
   if(nMode){var db=cCid?debtOf(cCid):0;
     h+='<button class="btn big bad2" '+(cart.length?"":"disabled")+' onclick="regNeg(0)">Registrar (se resta del efectivo)</button>';
@@ -404,7 +416,7 @@ function sendOrder(){if(!hasProd())return;var C=calc(),items=[];
   var al=alAt(cAl,cAlT);if(cAl==="h"&&!al){alert("Elige la hora de la alarma o ponla en “Sin alarma”.");return}
   C.L.forEach(function(x){var c=x.c;if(c.d){if(x.v)items.push({pid:"",name:c.name+(c.pct?" ("+c.pct+"%)":""),price:x.v,q:1,d:1})}else{var it={pid:c.pid,name:c.name,price:c.price,q:c.q};if(c.did){it.did=c.did;it.dn=c.dn}items.push(it)}});
   var now=Date.now(),o={id:uid(),n:S.seq++,label:cLbl,note:cNote,items:items,total:C.tot,status:"pendiente",t:now,cid:cCid};if(al)o.al=al;
-  S.orders.push(o);save();cart=[];cLbl="";cNote="";cCid="";cAl="";cAlT="";cQ="";tab="pend";render()}
+  S.orders.push(o);save();snd("ok");cart=[];cLbl="";cNote="";cCid="";cAl="";cAlT="";cQ="";tab="pend";render()}
 /* Elegir guisado para Comida completa / Solo guisado / A la carta */
 var PK=null,dQ="",dAll=false;
 function visDishes(){return S.dishes.filter(function(d){return !d.off}).sort(byName)}
@@ -477,15 +489,26 @@ function vPend(){
     h+='<div style="margin-top:8px">'+cSel(o.cid,"pickCli(this,'p','"+o.id+"')",0,1)+'</div>';
     if(o.note)h+='<div class="mut">Nota: '+esc(o.note)+'</div>';
     h+='<div class="tot"><span>Total</span><span>'+m(o.total)+'</span></div><div class="acts">';
-    h+=o.status==="pendiente"?'<button class="btn alt" onclick="st(\''+o.id+'\',\'lista\')">Marcar lista</button>':'<button class="btn" onclick="cobrar(\''+o.id+'\',\'ef\')">💵 Efectivo</button><button class="btn blue" onclick="cobrar(\''+o.id+'\',\'tr\')">🏦 Transferencia</button><button class="btn alt" onclick="fiar(\''+o.id+'\')">Fiar</button>';
+    h+=o.status==="pendiente"?'<button class="btn alt" onclick="st(\''+o.id+'\',\'lista\')">Marcar lista</button>':'<button class="btn" onclick="cobrar(\''+o.id+'\',\'ef\')">💵 Efectivo</button><button class="btn blue" onclick="cobrar(\''+o.id+'\',\'tr\')">🏦 Transferencia</button><button class="btn alt" onclick="fiar(\''+o.id+'\')">'+(o.cid&&antOf(o.cid)>0.004?'Del saldo a favor ('+m(antOf(o.cid))+')':'Fiar')+'</button>';
     return h+'<button class="btn bad" onclick="cancelO(\''+o.id+'\')">Cancelar</button></div></div>'}).join("")+'</div>'}
 function st(id,s){var o=find(S.orders,id);if(!o)return;o.status=s;if(s==="cobrada")o.paid=Date.now();save();render()}
-function cobrar(id,pm){var o=find(S.orders,id);if(!o||o.status==="cobrada")return;o.status="cobrada";o.paid=Date.now();if(pm==="tr")o.pm="tr";else delete o.pm;save();render();flash("#"+o.n+" cobrada "+(pm==="tr"?"por transferencia":"en efectivo")+": "+m(o.total))}
+/* Sonidos hechos con el navegador (no usan archivos): palomita al enviar comanda, monedas al cobrar */
+var ACX=null;
+function snd(k){if(S.cfg.snd===0)return;try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!ACX)ACX=new AC();var c=ACX;if(c.resume)c.resume();var t=c.currentTime+0.02;
+  function tone(f,st,du,ty,vol,f2){var o=c.createOscillator(),g=c.createGain();o.type=ty||"sine";o.frequency.setValueAtTime(f,t+st);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+st+du);
+    g.gain.setValueAtTime(0.0001,t+st);g.gain.exponentialRampToValueAtTime(vol||0.3,t+st+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+st+du);o.connect(g);g.connect(c.destination);o.start(t+st);o.stop(t+st+du+0.05)}
+  if(k==="ok"){tone(660,0,0.12,"sine",0.35);tone(990,0.1,0.25,"sine",0.35)}
+  else{[0,0.07,0.15,0.22].forEach(function(st,i){tone(2200+i*350,st,0.18,"triangle",0.22);tone(3300+i*400,st,0.12,"sine",0.1)});tone(1400,0.32,0.35,"sine",0.12,1800)}}catch(e){}}
+function togSnd(){S.cfg.snd=S.cfg.snd===0?1:0;save();render();if(S.cfg.snd!==0)snd("ok")}
+function cobrar(id,pm){var o=find(S.orders,id);if(!o||o.status==="cobrada")return;o.status="cobrada";o.paid=Date.now();if(pm==="tr")o.pm="tr";else delete o.pm;save();snd("pay");render();flash("#"+o.n+" cobrada "+(pm==="tr"?"por transferencia":"en efectivo")+": "+m(o.total))}
 function setCid(id,v){var o=find(S.orders,id);if(o){o.cid=v;save();render()}}
 function cancelO(id){var o=find(S.orders,id);if(!o||!confirm("¿Cancelar la comanda #"+o.n+"?"))return;o.status="cancelada";save();render()}
 function fiar(id){var o=find(S.orders,id);if(!o)return;if(!o.cid){alert("Primero elige un cliente en la comanda.");return}
-  if(!confirm("¿Dejar "+m(o.total)+" a deber a "+cName(o.cid)+"?"))return;
-  o.status="cobrada";o.paid=Date.now();o.fiado=1;S.debts.push({id:uid(),cid:o.cid,oid:o.id,amt:o.total,t:o.paid,note:"Comanda #"+o.n,pays:[]});save();render()}
+  var cr=antOf(o.cid),tot=r2(o.total);
+  if(!confirm(cr>0.004?(cr>=tot-0.004?"¿Cobrar "+m(tot)+" del saldo a favor de "+cName(o.cid)+"? (tiene "+m(cr)+")":cName(o.cid)+" tiene "+m(cr)+" de saldo a favor: se usa y quedan "+m(tot-cr)+" a deber. ¿Continuar?"):"¿Dejar "+m(tot)+" a deber a "+cName(o.cid)+"?"))return;
+  o.status="cobrada";o.paid=Date.now();o.fiado=1;S.debts.push({id:uid(),cid:o.cid,oid:o.id,amt:o.total,t:o.paid,note:"Comanda #"+o.n,pays:[]});
+  var u=useCredit(o.cid,o.paid);if(u>=tot-0.004&&u>0)o.sal=1;save();if(u>0.004)snd("pay");render();
+  if(u>0.004)flash("#"+o.n+": "+m(u)+" del saldo a favor"+(antOf(o.cid)>0.004?" · le quedan "+m(antOf(o.cid)):""))}
 function mute(id){var o=find(S.orders,id);if(o){o.mute=!o.mute;save();render()}}
 
 /* ---------- Gastos (funciona como una comanda, pero de lo que sale) ---------- */
@@ -595,7 +618,7 @@ function agg(){if(AGG)return AGG;var D={},k;
   function day(x){return D[x]||(D[x]=newDay())}
   for(k in S.arch)if(S.arch.hasOwnProperty(k)&&isObj(S.arch[k]))addArch(day(k),S.arch[k]);
   S.orders.forEach(function(o){if(o.status==="cobrada")addOrder(day(dk(o.paid||o.t)),o)});
-  S.debts.forEach(function(d){d.pays.forEach(function(p){var a=day(dk(p.t));if(p.adj)a.adj+=+p.a||0;else{a.abo+=+p.a||0;if(p.pm==="tr")a.atr+=+p.a||0}})});
+  S.debts.forEach(function(d){d.pays.forEach(function(p){if(p.cr)return;var a=day(dk(p.t));if(p.adj)a.adj+=+p.a||0;else{a.abo+=+p.a||0;if(p.pm==="tr")a.atr+=+p.a||0}})});
   S.gastos.forEach(function(x){var a=day(dk(x.t)),tj=x.pm==="tj";a.exp+=+x.total||0;if(tj)a.etj+=+x.total||0;a.nt++;
     x.items.forEach(function(i){if(isExt(i)){a.ext+=+i.amt||0;if(tj)a.xtj+=+i.amt||0}var key=i.gid||("~"+String(i.name||"").toLowerCase()),g=a.g[key]||(a.g[key]=[0,0,"","","",0]);g[0]+=+i.q||0;g[1]+=+i.amt||0;g[2]=String(i.name||"");g[3]=i.cat||"Otros";g[4]=i.u||"";g[5]++})});
   AGG=D;return D}
@@ -654,7 +677,7 @@ function vHoy(){
   var L=S.orders.filter(function(o){return o.status==="cobrada"&&dk(o.paid||o.t)===k}).sort(function(x,y){return (x.paid||x.t)-(y.paid||y.t)});
   if(S.arch[k])h+='<p class="hint">Este día está archivado: se conserva el resumen, no cada comanda.</p>';
   h+=L.length?L.map(saleRow).join(""):'<div class="empty">Sin ventas este día.</div>';
-  var ab=[],aj=[],AJ={};S.debts.forEach(function(d){d.pays.forEach(function(p){if(dk(p.t)!==k)return;if(!p.adj){ab.push({c:cName(d.cid),a:p.a,t:p.t,pm:p.pm});return}
+  var ab=[],aj=[],AJ={};S.debts.forEach(function(d){d.pays.forEach(function(p){if(dk(p.t)!==k||p.cr)return;if(!p.adj){ab.push({c:cName(d.cid)+(d.ant?" (anticipo)":""),a:p.a,t:p.t,pm:p.pm});return}
     var key=p.oid||(p.t+d.cid),x=AJ[key];if(!x){x=AJ[key]={c:cName(d.cid),a:0,t:p.t};aj.push(x)}x.a+=+p.a||0})});
   if(ab.length)h+='<h2 style="margin-top:14px">Abonos recibidos</h2>'+ab.map(function(x){return '<div class="ln"><span class="t">'+hm(x.t)+' · '+esc(x.c)+(x.pm==="tr"?' <span class="tag blue">🏦 Transferencia</span>':' <span class="tag ok">💵 Efectivo</span>')+'</span>'+m(x.a)+'</div>'}).join("");
   if(aj.length)h+='<h3>Descuentos a deudas por correcciones (no es dinero que entra)</h3>'+aj.map(function(x){return '<div class="ln"><span class="t">'+hm(x.t)+' · '+esc(x.c)+'</span><span class="mut">'+m(-x.a)+'</span></div>'}).join("");
@@ -663,7 +686,7 @@ function vHoy(){
   return h+'</div></div><div class="acts"><button class="btn" onclick="shareDay(\''+k+'\')">📤 Compartir resumen de este día</button></div>'}
 function saleRow(o){
   var pmT=o.pm==="tr"?'<span class="tag blue">🏦 Transferencia</span>':'<span class="tag ok">💵 Efectivo</span>';
-  var tg=o.neg?'<span class="tag bad">Negativa</span>'+(o.fiado?'':' '+pmT):o.rev?'<span class="tag gray">Anulada</span>':o.fiado?'<span class="tag">Fiado</span>':pmT;
+  var tg=o.neg?'<span class="tag bad">Negativa</span>'+(o.fiado?'':' '+pmT):o.rev?'<span class="tag gray">Anulada</span>':o.fiado?'<span class="tag">'+(o.sal?'Del saldo a favor':'Fiado')+'</span>':pmT;
   if(!o.fiado)tg+=' <button class="lnk" onclick="togPm(\''+o.id+'\')">'+(o.pm==="tr"?"cambiar a efectivo":"cambiar a transferencia")+'</button>';
   if(o.neg&&o.fiado)tg+=' <span class="tag gray">Descontada de deuda</span>';
   var ref=o.ref?find(S.orders,o.ref):null,rv=o.rev?find(S.orders,o.rev):null;
@@ -681,18 +704,18 @@ function togPm(id){var o=find(S.orders,id);if(!o||o.fiado||o.status!=="cobrada")
   save();render();flash("Comanda #"+o.n+": ahora cuenta como "+(tr?"transferencia":"efectivo"))}
 function saveCli(oid){var o=find(S.orders,oid),e=$("clsel");if(o&&e){o.cid=e.value;save()}closeM();render()}
 function anular(id){var o=find(S.orders,id);if(!o||o.neg||o.rev||o.status!=="cobrada")return;
-  var amt=r2(o.total),db=o.cid?debtOf(o.cid):0,canDebt=!!(o.fiado&&o.cid&&db>=amt-0.004);
+  var amt=r2(o.total),db=o.cid?debtOf(o.cid):0,canDebt=!!(o.fiado&&o.cid);
   var h='<div class="box mdl"><h2>Anular comanda #'+o.n+'</h2><p>Se registrará una <b>comanda negativa</b> por <b class="neg">'+m(-amt)+'</b> en el mismo día ('+dlong(dk(o.paid||o.t))+') y esta venta quedará marcada como <b>Anulada</b>. Sirve para una comanda repetida o registrada por error.</p><p class="mut">'+itemsTxt(o)+'</p>';
-  if(o.fiado)h+=canDebt?'<p>Esta venta fue <b>fiada</b> a '+esc(cName(o.cid))+': se descontará de su deuda (hoy debe '+m(db)+').</p>':'<p>Esta venta fue fiada a '+esc(cName(o.cid))+', pero ya solo debe '+m(db)+'. Se registrará como devolución en efectivo.</p>';
+  if(o.fiado)h+=canDebt?'<p>Esta venta fue <b>fiada</b> a '+esc(cName(o.cid))+': se descontará de su deuda (hoy debe '+m(Math.max(0,db))+')'+(db<amt-0.004?' y lo que sobre quedará como saldo a favor':'')+'.</p>':'<p>Esta venta fue fiada a '+esc(cName(o.cid))+', pero ya solo debe '+m(db)+'. Se registrará como devolución en efectivo.</p>';
   h+='<div class="acts"><button class="btn bad2" onclick="doAnular(\''+id+'\','+(canDebt?1:0)+')">Sí, anular</button><button class="btn out" onclick="closeM()">No</button></div></div>';
   openM(h)}
 function doAnular(id,toDebt){var o=find(S.orders,id);if(!o||o.rev){closeM();return}
   var now=Date.now(),amt=r2(o.total),x={id:uid(),n:S.seq++,label:o.label||"",note:"Anula la #"+o.n,items:o.items.map(function(i){var y={pid:i.pid||"",name:i.name,price:i.price,q:-i.q};if(i.d)y.d=1;return y}),total:-amt,status:"cobrada",t:now,paid:(o.paid||o.t)+1,cid:o.cid||"",neg:1,ref:o.id,ot:o.t};
-  if(toDebt){x.fiado=1;var dd=S.debts.filter(function(d){return d.oid===o.id})[0];debtAdj(o.cid,amt,now,x.id,dd?dd.id:"")}else if(!o.fiado&&o.pm==="tr")x.pm="tr";
+  if(toDebt){x.fiado=1;var dd=S.debts.filter(function(d){return d.oid===o.id})[0],lf=debtAdj(o.cid,amt,now,x.id,dd?dd.id:"");if(lf>0.004)S.debts.push({id:uid(),cid:o.cid,oid:"",amt:0,t:now,note:"Saldo a favor (anula la #"+o.n+")",ant:1,pays:[{t:now,a:r2(lf),cr:1,oid:x.id}]})}else if(!o.fiado&&o.pm==="tr")x.pm="tr";
   o.rev=x.id;S.orders.push(x);save();closeM();render();flash("Comanda #"+o.n+" anulada con la #"+x.n)}
 function undoNeg(id){var o=find(S.orders,id);if(!o||!o.neg)return;
   if(!confirm("¿Deshacer la comanda negativa #"+o.n+" ("+m(o.total)+")?"+(o.ref?" La comanda original volverá a contar.":"")))return;
-  S.debts.forEach(function(d){d.pays=d.pays.filter(function(p){return !(p.adj&&p.oid===id)})});
+  S.debts.forEach(function(d){d.pays=d.pays.filter(function(p){return !((p.adj||p.cr)&&p.oid===id)})});S.debts=S.debts.filter(function(d){return !(d.ant&&!d.pays.length&&!(d.amt>0))});
   var r=o.ref?find(S.orders,o.ref):null;if(r&&r.rev===id)delete r.rev;
   tomb(id);S.orders=S.orders.filter(function(x){return x.id!==id});save();render()}
 
@@ -899,7 +922,7 @@ function repData(f,t,xx){var R=rsum(f,t),D=agg(),days=[];
   if(xx&&R.ext>0.004){R.exX=R.ext;R.exp-=R.ext;R.etj-=R.xtj;R.exTj=R.etj;R.exEf=R.exp-R.etj;R.gan=R.inc-R.exp}
   if(f!==t&&nDays(f,t)<=62){var k=f;while(k<=t){var a=D[k];if(a){var c=a.ven-a.fia+a.abo,e=a.exp-(xx?a.ext:0);if(Math.abs(c)>0.004||e>0.004)days.push({k:k,inc:c,exp:e,gan:c-e})}k=addD(k,1)}}
   R.days=days;R.prods=prodRank(R,"q","Todos");R.gx=expRank(R,"con",1);R.title=f===t?"Resumen del "+dlong(f):"Resumen del "+dshortY(f)+" al "+dshortY(t);return R}
-function reportText(R){var dt=0;S.debts.forEach(function(d){dt+=d.amt-paid(d)});
+function reportText(R){var dt=debtNow().s;
   var t="☕ *La ciudad*"+(navidad()?" 🎄":"")+"\n"+R.title+"\n\nVentas de productos: "+m(R.gross)+" ("+R.n+" comandas)\n";
   if(R.disc>0.004)t+="Descuentos: "+m(-R.disc)+"\n";if(R.corr>0.004)t+="Comandas negativas: "+m(-R.corr)+"\n";
   t+="Ventas netas: "+m(R.ven)+"\nFiado (se cobra después): "+m(-R.fiP)+(R.fiP-R.fia>0.004?"\nNegativas descontadas de deudas: "+ms(R.fiP-R.fia):"")+"\nAbonos de deudas: "+ms(R.abo)+"\n*Entró: "+m(R.inc)+"*\n   💵 Efectivo "+m(R.inEf)+" · 🏦 Transferencia "+m(R.inTr)+"\nGastos: "+m(-R.exp)+"\n   💵 Efectivo "+m(R.exEf)+" · 💳 Tarjeta "+m(R.exTj)+(R.exX?"\n   (sin contar "+m(R.exX)+" de gastos extraordinarios)":R.ext>0.004?"\n   (incluye "+m(R.ext)+" de gastos extraordinarios)":"")+"\n*"+(R.gan<-0.004?"Pérdida":"Ganancia")+": "+m(R.gan)+"*";
@@ -976,26 +999,39 @@ var editC=null;
 function vCli(){var c=editC?find(S.clients,editC):null;c=c||{};var CS=cliStats();
   var h='<div class="row"><div class="box side"><h2>'+(c.id?"Editar cliente":"Nuevo cliente")+'</h2><label>Nombre</label><input id="cn" value="'+esc(c.name)+'"><label>Teléfono</label><input id="ct" inputmode="tel" value="'+esc(c.tel)+'"><label>Notas (gustos, pedido habitual)</label><input id="cx" value="'+esc(c.note)+'"><button class="btn big" onclick="saveC()">Guardar cliente</button>'+(c.id?'<button class="btn out big" onclick="editC=null;render()">Cancelar edición</button>':"")+'</div><div class="box grow"><h2>Clientes ('+S.clients.length+')</h2>';
   h+=S.clients.length?S.clients.map(function(x){var s=CS[x.id]||[0,0,""],db=debtOf(x.id);
-    return '<div class="ln"><div class="t"><b>'+esc(x.name)+'</b> '+(db>0.004?'<span class="tag bad">Debe '+m(db)+'</span>':'')+'<div class="mut">'+[esc(x.tel),esc(x.note),s[0]+(s[0]===1?" compra":" compras"),m(s[1]),s[2]?"última: "+dshortY(s[2]):""].filter(function(z){return z}).join(" · ")+'</div></div><button class="btn out" onclick="editC=\''+x.id+'\';render()">Editar</button><button class="btn bad" onclick="delC(\''+x.id+'\')">Borrar</button></div>'}).join(""):'<div class="empty">Registra aquí a tus clientes habituales.</div>';
+    return '<div class="ln"><div class="t"><b>'+esc(x.name)+'</b> '+(db>0.004?'<span class="tag bad">Debe '+m(db)+'</span>':db<-0.004?'<span class="tag ok">Saldo a favor '+m(-db)+'</span>':'')+'<div class="mut">'+[esc(x.tel),esc(x.note),s[0]+(s[0]===1?" compra":" compras"),m(s[1]),s[2]?"última: "+dshortY(s[2]):""].filter(function(z){return z}).join(" · ")+'</div></div><button class="btn out" onclick="editC=\''+x.id+'\';render()">Editar</button><button class="btn bad" onclick="delC(\''+x.id+'\')">Borrar</button></div>'}).join(""):'<div class="empty">Registra aquí a tus clientes habituales.</div>';
   return h+'</div></div>'}
 function saveC(){var n=trim($("cn").value);if(!n){alert("Escribe el nombre del cliente.");return}
   var c=editC?find(S.clients,editC):null;if(!c){c={id:uid()};S.clients.push(c)}
   c.name=n;c.tel=$("ct").value;c.note=$("cx").value;editC=null;save();render()}
-function delC(id){if(debtOf(id)>0.004){alert("Este cliente tiene deudas pendientes.");return}
+function delC(id){if(Math.abs(debtOf(id))>0.004){alert("Este cliente tiene deudas pendientes o saldo a favor.");return}
   if(!confirm("¿Borrar este cliente?"))return;tomb(id);S.clients=S.clients.filter(function(c){return c.id!==id});save();render()}
 
 /* ---------- Deudas ---------- */
-function vDeu(){var tot=0,by={};
-  S.debts.forEach(function(d){var r=d.amt-paid(d);if(r>0.004){tot+=r;(by[d.cid]=by[d.cid]||[]).push(d)}});
-  var ks=Object.keys(by),h='<div class="box"><div class="tot"><span>Total por cobrar</span><span>'+m(tot)+'</span></div><button class="btn out" onclick="newDebt()">Registrar deuda manual</button></div>';
-  if(!ks.length)return h+'<div class="box empty" style="margin-top:14px">Nadie debe nada 🎉</div>'+debtHist();
-  return h+'<div class="cards" style="margin-top:14px">'+ks.map(function(c){var s=0;by[c].forEach(function(d){s+=d.amt-paid(d)});
-    return '<div class="box"><h2>'+esc(cName(c))+' · '+m(s)+'</h2>'+by[c].map(function(d){var r=d.amt-paid(d),aj=0;d.pays.forEach(function(p){if(p.adj)aj+=+p.a||0});
-      return '<div class="ln"><div class="t">'+esc(d.note||"Deuda")+'<div class="mut"><span class="nw">'+fmt(d.t)+'</span> · <span class="nw">resta '+m(r)+'</span>'+(paid(d)?' <span class="nw">de '+m(d.amt)+'</span>':'')+(aj?' · <span class="nw">corregido '+m(-aj)+'</span>':'')+'</div></div><button class="btn out" onclick="abonar(\''+d.id+'\')">Abonar</button><button class="btn" onclick="abonar(\''+d.id+'\','+r2(r)+')">Liquidar</button></div>'}).join("")+'</div>'}).join("")+'</div>'+debtHist()}
+function vDeu(){var by={},tot=0,cred=0,cr={};
+  S.debts.forEach(function(d){var r=d.amt-paid(d);if(d.ant){if(r<-0.004){cred-=r;cr[d.cid]=(cr[d.cid]||0)-r}return}if(r>0.004){tot+=r;(by[d.cid]=by[d.cid]||[]).push(d)}});
+  var h='<div class="box"><div class="tot"><span>Total por cobrar</span><span>'+m(tot)+'</span></div>'+(cred>0.004?'<p class="sm" style="margin:4px 0 0">Dinero adelantado por clientes (saldos a favor): <b class="pos">'+m(cred)+'</b></p>':'')+'<div class="acts"><button class="btn" onclick="payDlg()">💰 Registrar pago o anticipo</button><button class="btn out" onclick="ndCid=\'\';newDebt()">Registrar deuda manual</button></div></div>';
+  var ks=Object.keys(by).sort(function(a,b){return cmpS(cName(a),cName(b))});
+  if(!ks.length)h+='<div class="box empty" style="margin-top:14px">Nadie debe nada 🎉</div>';
+  else h+='<div class="cards" style="margin-top:14px">'+ks.map(function(c){var s2=0,L=by[c].sort(function(a,b){return a.t-b.t});L.forEach(function(d){s2+=d.amt-paid(d)});
+    return '<div class="box"><h2>'+esc(cName(c))+' · <span class="fia">'+m(s2)+'</span></h2>'+L.map(function(d){var r=d.amt-paid(d),pd=d.amt-r;
+      return '<div class="ln"><div class="t">'+esc(d.note||"Deuda")+'<div class="mut"><span class="nw">'+fmt(d.t)+'</span>'+(pd>0.004?' · <span class="nw">ya abonó '+m(pd)+'</span>':'')+'</div></div><b>'+m(r)+'</b></div>'}).join("")+
+      '<div class="acts"><button class="btn out" onclick="payDlg(\''+c+'\')">Abonar</button><button class="btn" onclick="payDlg(\''+c+'\','+r2(s2)+')">Liquidar '+m(s2)+'</button></div></div>'}).join("")+'</div>';
+  var ck=Object.keys(cr);
+  if(ck.length)h+='<div class="box" style="margin-top:14px"><h2>Saldos a favor</h2><p class="mut sm" style="margin-top:0">Dinero que dejaron adelantado. Cuenta como ingreso el día que lo dejaron; cuando consumen, en Pendientes toca «Del saldo a favor».</p>'+ck.sort(function(a,b){return cmpS(cName(a),cName(b))}).map(function(c){return '<div class="ln"><span class="t"><b>'+esc(cName(c))+'</b></span><b class="pos">'+m(cr[c])+'</b><button class="btn out" onclick="payDlg(\''+c+'\')">Dejar más</button></div>'}).join("")+'</div>';
+  return h+debtHist()}
+var ndCid="",pyCid="";
+function payDlg(cid,v){cid=cid||pyCid||"";pyCid=cid;var db=cid?debtOf(cid):0,a=cid?antOf(cid):0;
+  openM('<div class="box mdl"><h2>💰 Pago o anticipo</h2><label>Cliente</label>'+cSel(cid,"pickCli(this,'y')","pyc",1)+(cid?(db>0.004?'<p>Debe <b class="fia">'+m(db)+'</b>. El pago se aplica a su total, empezando por lo más antiguo.</p>':'<p>No debe nada'+(a>0.004?'; tiene <b class="pos">'+m(a)+'</b> de saldo a favor':'')+'.</p>'):'')+'<label>¿Cuánto paga?</label><input id="abv" type="number" inputmode="decimal" min="0" step="any" value="'+(v!=null?r2(v):"")+'" placeholder="0.00"><p class="mut sm">Si paga más de lo que debe, lo que sobra queda como <b>saldo a favor</b> para sus siguientes consumos.</p><div class="acts"><button class="btn" onclick="payOk(\'ef\')">💵 Efectivo</button><button class="btn blue" onclick="payOk(\'tr\')">🏦 Transferencia</button><button class="btn out" onclick="pyCid=\'\';closeM()">Cancelar</button></div></div>')}
+function payOk(pm){var se=$("pyc"),cid=se?se.value:pyCid,e=$("abv");if(!cid||cid==="__new"){alert("Elige el cliente.");return}var v=parseFloat(e&&e.value);
+  if(isNaN(v)||v<=0){alert("Escribe cuánto paga.");return}
+  var left=clientPay(cid,v,pm);save();snd("pay");pyCid="";closeM();render();
+  flash(cName(cid)+" pagó "+m(v)+(pm==="tr"?" por transferencia":" en efectivo")+(left>0.004?" · "+m(left)+" quedan como saldo a favor":""))}
+function abonar(id,v){var d=find(S.debts,id);if(d)payDlg(d.cid,v)}
 var dhAll=false;
 function paidAt(d){var s2=0,P=d.pays.slice().sort(function(a,b){return a.t-b.t});for(var i=0;i<P.length;i++){s2+=+P[i].a||0;if(s2>=d.amt-0.004)return P[i].t}return 0}
-function debtHist(){var L=S.debts.slice().sort(function(a,b){return b.t-a.t}),np=0,tf=0,tc=0,tp=0;
-  L.forEach(function(d){var r=d.amt-paid(d);tf+=+d.amt||0;if(r>0.004)tp+=r;else np++;d.pays.forEach(function(p){if(!p.adj)tc+=+p.a||0})});
+function debtHist(){var L=S.debts.filter(function(d){return !d.ant}).sort(function(a,b){return b.t-a.t}),np=0,tf=0,tc=0,tp=0;
+  L.forEach(function(d){var r=d.amt-paid(d);tf+=+d.amt||0;if(r>0.004)tp+=r;else np++;d.pays.forEach(function(p){if(!p.adj&&!p.cr)tc+=+p.a||0})});
   var h='<div class="box" style="margin-top:14px"><h2>Historial de deudas</h2>';
   if(!L.length)return h+'<div class="empty">Todavía no hay deudas registradas.</div></div>';
   h+='<p class="sm" style="margin-top:0">'+L.length+(L.length===1?" deuda":" deudas")+' · <b>'+np+'</b> pagadas · <b>'+(L.length-np)+'</b> pendientes · fiado en total '+m(tf)+' · cobrado '+m(tc)+' · por cobrar <b class="fia">'+m(tp)+'</b></p>';
@@ -1003,19 +1039,12 @@ function debtHist(){var L=S.debts.slice().sort(function(a,b){return b.t-a.t}),np
     return '<tr><td>'+esc(cName(d.cid))+'</td><td>'+dshortY(dk(d.t))+'</td><td style="text-align:left;white-space:normal">'+esc(d.note||"")+'</td><td>'+m(d.amt)+'</td><td>'+(r>0.004?'<span class="fia">pendiente · resta '+m(r)+'</span>':pa?dshortY(dk(pa))+(dd>0?' <span class="mut">('+dd+(dd===1?" día)":" días)")+'</span>':''):'pagada')+'</td></tr>'}).join("")+'</table></div>';
   if(L.length>30)h+='<button class="btn out sm" style="margin-top:8px" onclick="dhAll=!dhAll;render()">'+(dhAll?"Ver solo las 30 más recientes":"Ver todas ("+L.length+")")+'</button>';
   return h+'</div>'}
-var abD=null;
-function abonar(id,v){var d=find(S.debts,id);if(!d)return;var r=r2(d.amt-paid(d));abD=id;
-  openM('<div class="box mdl"><h2>Abono de '+esc(cName(d.cid))+'</h2><p class="mut">Debe '+m(r)+(d.note?' · '+esc(d.note):'')+'</p><label>¿Cuánto paga?</label><input id="abv" type="number" inputmode="decimal" min="0" step="any" value="'+(v!=null?r2(v):"")+'" placeholder="0.00"><div class="acts"><button class="btn" onclick="abOk(\'ef\')">💵 Efectivo</button><button class="btn blue" onclick="abOk(\'tr\')">🏦 Transferencia</button><button class="btn out" onclick="closeM()">Cancelar</button></div></div>');
-  var e=$("abv");if(e&&v==null)try{e.focus()}catch(x){}}
-function abOk(pm){var d=find(S.debts,abD),e=$("abv");if(!d||!e)return;var r=r2(d.amt-paid(d)),v=parseFloat(e.value);
-  if(isNaN(v)||v<=0){alert("Escribe cuánto paga.");return}
-  v=Math.min(v,r);var p={t:Date.now(),a:r2(v)};if(pm==="tr")p.pm="tr";d.pays.push(p);save();closeM();render();
-  flash("Abono de "+cName(d.cid)+": "+m(v)+(pm==="tr"?" por transferencia":" en efectivo"))}
-function newDebt(){if(!S.clients.length){alert("Primero registra al cliente en la pestaña Clientes.");return}
-  var n=prompt("Nombre exacto del cliente:\n"+S.clients.map(function(c){return c.name}).join(", "));if(!n)return;
-  var c=S.clients.filter(function(x){return x.name.toLowerCase()===trim(n).toLowerCase()})[0];if(!c){alert("No se encontró ese cliente.");return}
-  var a=parseFloat(prompt("¿Cuánto debe?"));if(isNaN(a)||a<=0)return;
-  S.debts.push({id:uid(),cid:c.id,oid:"",amt:r2(a),t:Date.now(),note:prompt("Concepto (opcional)")||"Deuda anterior",pays:[]});save();render()}
+function newDebt(){var cid=ndCid;
+  openM('<div class="box mdl"><h2>Registrar deuda manual</h2><label>Cliente</label>'+cSel(cid,"pickCli(this,'n')","ndc",1)+'<label>¿Cuánto debe?</label><input id="nda" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"><label>Concepto</label><input id="ndn" placeholder="Deuda anterior"><div class="acts"><button class="btn" onclick="ndOk()">Registrar deuda</button><button class="btn out" onclick="ndCid=\'\';closeM()">Cancelar</button></div></div>')}
+function ndOk(){var se=$("ndc"),cid=se?se.value:"",a=parseFloat($("nda").value);if(!cid||cid==="__new"){alert("Elige el cliente.");return}
+  if(isNaN(a)||a<=0){alert("Escribe cuánto debe.");return}var t=Date.now();
+  S.debts.push({id:uid(),cid:cid,oid:"",amt:r2(a),t:t,note:trim($("ndn").value)||"Deuda anterior",pays:[]});var u=useCredit(cid,t);ndCid="";save();closeM();render();
+  flash("Deuda de "+cName(cid)+": "+m(a)+(u>0.004?" · se cubrieron "+m(u)+" con su saldo a favor":""))}
 
 /* ---------- Semana ---------- */
 var wOff=0,DN=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
@@ -1043,7 +1072,7 @@ function vDatos(){
   h+='<div class="box grow"><h2>Restaurar un respaldo</h2><p class="mut">Elige un archivo .xlsx exportado con el botón de respaldo (también sirven los de versiones anteriores). Antes de cambiar algo verás qué trae y podrás elegir.</p><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onchange="importX(this)"></div></div>';
   if(msg)h+='<div class="box msg"><b>'+esc(msg)+'</b></div>';
   if(pc>70)h+='<div class="box msg"><b class="neg">La memoria del navegador va al '+num(pc,0)+'%.</b> Exporta tu respaldo y luego, en Opciones avanzadas, archiva el historial antiguo.</div>';
-  h+='<div class="box" style="margin-top:14px"><details class="adv"><summary>Opciones avanzadas</summary><h3>Memoria del navegador</h3><div class="meter"><i style="width:'+pc.toFixed(1)+'%"></i></div><p class="mut">Usado: <b>'+num(used/1e6,2)+' MB</b> de unos 2.5 MB seguros. Tus datos viven en el navegador de este dispositivo, no dentro del archivo de la app: no borres los datos del navegador y exporta tu respaldo seguido.</p>'+copiesHtml()+'<h3>Archivar historial antiguo</h3>'+archHtml()+'<p class="mut sm">Versión '+VERSION+'</p></details></div>';
+  h+='<div class="box" style="margin-top:14px"><details class="adv"><summary>Opciones avanzadas</summary><h3>Memoria del navegador</h3><div class="meter"><i style="width:'+pc.toFixed(1)+'%"></i></div><p class="mut">Usado: <b>'+num(used/1e6,2)+' MB</b> de unos 2.5 MB seguros. Tus datos viven en el navegador de este dispositivo, no dentro del archivo de la app: no borres los datos del navegador y exporta tu respaldo seguido.</p>'+copiesHtml()+'<h3>Archivar historial antiguo</h3>'+archHtml()+'<h3>Sonidos</h3><button class="btn out" onclick="togSnd()">'+(S.cfg.snd===0?'🔇 Sonidos apagados · encender':'🔊 Sonidos encendidos · apagar')+'</button> <button class="btn out" onclick="snd(\'ok\')">Probar comanda</button> <button class="btn out" onclick="snd(\'pay\')">Probar cobro</button><p class="mut sm">Versión '+VERSION+'</p></details></div>';
   return h}
 function copiesHtml(){var h="";[[KB,"Tus datos tal como estaban antes de esta actualización"],[KR,"Datos de antes de la última carga de respaldo"],[KX,"Datos ilegibles guardados aparte"]].forEach(function(x){var v=null;try{v=localStorage.getItem(x[0])}catch(e){}
     if(v)h+='<div class="ln"><span class="t">'+x[1]+' <span class="mut">('+num(v.length/1e3,0)+' KB)</span></span><button class="btn out sm" onclick="dlCopy(\''+x[0]+'\')">Descargar</button><button class="btn bad sm" onclick="rmCopy(\''+x[0]+'\')">Borrar</button></div>'});
@@ -1090,7 +1119,7 @@ function buildSheets(){
   SH.push({name:"Comandas",cols:[["Folio",8,"i"],["Pedida",17,"dt"],["Cobrada",17,"dt"],["Estado",11],["Tipo",11],["Pago",10],["Mesa o nombre",16],["Cliente",18],["Productos",44],["Descuentos",12,"m"],["Total",12,"m"],["Nota",24],["Relación",22]],total:["TOTAL","","","","","","","","","s","s","",""],
     rows:O.map(function(o){var ds=0,pr=[];o.items.forEach(function(i){if(i.d||i.price<0)ds+=i.price*i.q;else pr.push(i.q+"× "+i.name+(i.dn?" ("+i.dn+")":""))});
       var rf=o.ref?find(S.orders,o.ref):null,rv=o.rev?find(S.orders,o.rev):null;
-      return[+o.n||"",o.t,o.paid||"",o.status==="cobrada"&&o.rev?"anulada":o.status,o.neg?"Negativa":"Normal",o.status==="cobrada"?(o.fiado?"Fiado":o.pm==="tr"?"Transferencia":"Efectivo"):"",o.label||"",o.cid?cName(o.cid):"",pr.join(", "),ds?r2(ds):"",r2(o.total),o.note||"",rf?"Anula la #"+rf.n:rv?"Anulada con la #"+rv.n:""]})});
+      return[+o.n||"",o.t,o.paid||"",o.status==="cobrada"&&o.rev?"anulada":o.status,o.neg?"Negativa":"Normal",o.status==="cobrada"?(o.fiado?(o.sal?"Saldo a favor":"Fiado"):o.pm==="tr"?"Transferencia":"Efectivo"):"",o.label||"",o.cid?cName(o.cid):"",pr.join(", "),ds?r2(ds):"",r2(o.total),o.note||"",rf?"Anula la #"+rf.n:rv?"Anulada con la #"+rv.n:""]})});
   var det=[];O.forEach(function(o){o.items.forEach(function(i){var p=i.pid?find(S.products,i.pid):null;det.push([+o.n||"",o.paid||o.t,o.status,o.neg?"Negativa":"Normal",o.cid?cName(o.cid):"",i.d||i.price<0?"Descuento":"Producto",i.name,i.dn||"",p?(p.cat||"General"):"",r2(i.price),+i.q||0,r2(i.price*i.q)])})});
   SH.push({name:"Detalle de comandas",cols:[["Folio",8,"i"],["Fecha",17,"dt"],["Estado",11],["Tipo",11],["Cliente",18],["Línea",11],["Producto",26],["Guisado",20],["Categoría",14],["Precio",11,"m"],["Cantidad",10,"n"],["Importe",12,"m"]],rows:det});
   var PR=prodRank(all,"s","Todos"),ps=0;PR.forEach(function(a){ps+=a.s});
@@ -1103,8 +1132,8 @@ function buildSheets(){
   SH.push({name:"Clientes",cols:[["Nombre",22],["Teléfono",14],["Notas",28],["Compras",10,"i"],["Total comprado",15,"m"],["Ticket promedio",15,"m"],["Última compra",14,"d"],["Debe ahora",13,"m"]],total:["TOTAL","","","s","s","","","s"],
     rows:S.clients.map(function(c){var s=CS[c.id]||[0,0,""];return[c.name,c.tel||"",c.note||"",s[0],r2(s[1]),s[0]>0?r2(s[1]/s[0]):"",s[2]||"",debtOf(c.id)]})});
   SH.push({name:"Deudas",cols:[["Cliente",22],["Concepto",22],["Fecha",17,"dt"],["Monto",12,"m"],["Abonado",12,"m"],["Corregido",12,"m"],["Pendiente",12,"m"],["Comanda",10,"i"]],total:["TOTAL","","","s","s","s","s",""],
-    rows:S.debts.map(function(d){var ab=0,aj=0;d.pays.forEach(function(p){if(p.adj)aj+=+p.a||0;else ab+=+p.a||0});var o=d.oid?find(S.orders,d.oid):null;return[cName(d.cid),d.note||"",d.t,r2(d.amt),r2(ab),r2(aj),r2(d.amt-ab-aj),o?+o.n:""]})});
-  var AB=[];S.debts.forEach(function(d){d.pays.forEach(function(p){AB.push([p.t,cName(d.cid),r2(p.a),p.adj?"Corrección (no es ingreso)":"Abono",p.adj?"":p.pm==="tr"?"Transferencia":"Efectivo",d.note||""])})});AB.sort(function(a,b){return a[0]-b[0]});
+    rows:S.debts.map(function(d){var ab=0,aj=0;d.pays.forEach(function(p){if(p.adj||p.cr)aj+=+p.a||0;else ab+=+p.a||0});var o=d.oid?find(S.orders,d.oid):null;return[cName(d.cid),d.note||"",d.t,r2(d.amt),r2(ab),r2(aj),r2(d.amt-ab-aj),o?+o.n:""]})});
+  var AB=[];S.debts.forEach(function(d){d.pays.forEach(function(p){AB.push([p.t,cName(d.cid),r2(p.a),p.cr?"Pagado con saldo a favor (no es ingreso)":p.adj?"Corrección (no es ingreso)":d.ant?"Anticipo (saldo a favor)":"Abono",p.adj||p.cr?"":p.pm==="tr"?"Transferencia":"Efectivo",d.note||""])})});AB.sort(function(a,b){return a[0]-b[0]});
   SH.push({name:"Abonos",cols:[["Fecha",17,"dt"],["Cliente",22],["Monto",12,"m"],["Tipo",24],["Pago",14],["Deuda",22]],rows:AB});
   var GX=[];S.gastos.slice().sort(function(a,b){return a.t-b.t}).forEach(function(x){x.items.forEach(function(i){var c=find(S.gcat,i.gid);GX.push([+x.n||"",x.t,c?c.name:i.name,c?(c.cat||"Otros"):(i.cat||"Otros"),i.q||"",i.u||"",r2(i.amt),x.pm==="tj"?"Tarjeta":"Efectivo",x.note||""])})});
   SH.push({name:"Gastos",cols:[["Folio",8,"i"],["Fecha",17,"dt"],["Concepto",24],["Categoría",15],["Cantidad",10,"n"],["Unidad",9],["Monto",12,"m"],["Pago",10],["Nota",28]],total:["TOTAL","","","","","","s","",""],rows:GX});
