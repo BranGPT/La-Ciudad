@@ -200,7 +200,7 @@ header .pin{vertical-align:-6px;margin-left:6px}
    ("cafeteria_v1"), así que al abrir este archivo se conservan.
    Escrito en JavaScript ES5 para que funcione en tabletas viejas.
    ===================================================================== */
-var VERSION="2.6";
+var VERSION="2.8";
 var K="cafeteria_v1",KB=K+"_antes_de_v2",KX=K+"_ilegible",KR=K+"_antes_de_cargar";
 var S=null,SAVEERR=0,LOADERR="",NOSAVE=0,FRESH=0,MIGRATED=null,AGG=null;
 var tab="orden",msg="",LASTRAW=null,LASTDAY="",MERGED=0;
@@ -333,16 +333,16 @@ function warnbar(){var w=$("warn");if(!w)return;var t=LOADERR||(SAVEERR?"⚠️ 
 function storeSize(){var n=0;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);n+=k.length+(localStorage.getItem(k)||"").length}}catch(e){}return n}
 
 /* ---------- Navegación ---------- */
-var TABS=[["orden","Comanda"],["pend","Pendientes"],["gas","Gastos"],["hoy","Balance del día"],["deu","Deudas"],["sem","Semana"],["@listas","Listas"],["@logi","Logística"]];
-var GROUPS={"@listas":[["prod","Productos"],["plat","Platillos"],["cli","Clientes"]],"@logi":[["caja","Ajuste de caja"],["graf","Gráficas"],["datos","Datos"]]},GLAST={"@listas":"prod","@logi":"caja"};
+var TABS=[["orden","Comanda"],["pend","Pendientes"],["gas","Gastos"],["hoy","Balance del día"],["deu","Deudas"],["sem","Semana"],["@mas","Más…"]];
+var GROUPS={"@mas":[["prod","Productos"],["plat","Platillos"],["cli","Clientes"],["caja","Ajuste de caja"],["graf","Gráficas"],["datos","Datos"]]},GLAST={"@mas":"caja"};
 function grpOf(t){var g,i;for(g in GROUPS)if(GROUPS.hasOwnProperty(g))for(i=0;i<GROUPS[g].length;i++)if(GROUPS[g][i][0]===t)return g;return ""}
 function render(){
   var pend=0;S.orders.forEach(function(o){if(o.status==="pendiente"||o.status==="lista")pend++});
   var okb=S.cfg.backup&&Date.now()-S.cfg.backup<864e5;
   var g0=grpOf(tab),due=cajaDue();if(g0)GLAST[g0]=tab;
   $("nav").innerHTML=TABS.map(function(t){var isG=t[0].charAt(0)==="@",on=isG?g0===t[0]:tab===t[0];
-    return '<button class="'+(on?"on":"")+'" onclick="'+(isG?"go(GLAST[\'"+t[0]+"\'])":"go(\'"+t[0]+"\')")+'">'+t[1]+(isG?" ▾":"")+(t[0]==="pend"&&pend?" ("+pend+")":"")+(t[0]==="@logi"&&(!okb||due)?" ⚠️":"")+"</button>"}).join("");
-  var sn=$("subnav");sn.innerHTML=g0?GROUPS[g0].map(function(t){return '<button class="'+(tab===t[0]?"on":"")+'" onclick="go(\''+t[0]+'\')">'+t[1]+(t[0]==="datos"&&!okb?" ⚠️":"")+(t[0]==="caja"&&due?" ⚠️":"")+"</button>"}).join(""):"";sn.style.display=g0?"":"none";
+    return '<button class="'+(on?"on":"")+'" onclick="'+(isG?"go(GLAST[\'"+t[0]+"\'])":"go(\'"+t[0]+"\')")+'">'+t[1]+(isG?" ▾":"")+(t[0]==="pend"&&pend?" ("+pend+")":"")+"</button>"}).join("");
+  var sn=$("subnav");sn.innerHTML=g0?GROUPS[g0].map(function(t){return '<button class="'+(tab===t[0]?"on":"")+'" onclick="go(\''+t[0]+'\')">'+t[1]+(t[0]==="caja"&&due?" ⚠️":"")+"</button>"}).join(""):"";sn.style.display=g0?"":"none";
   var V={orden:vOrden,pend:vPend,gas:vGas,hoy:vHoy,graf:vGraf,prod:vProd,plat:vPlat,cli:vCli,deu:vDeu,sem:vSem,datos:vDatos,caja:vCaja}[tab]||vOrden;
   $("main").innerHTML=V();
   if(tab==="graf")drawCharts();
