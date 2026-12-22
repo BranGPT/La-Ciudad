@@ -496,7 +496,7 @@ function st(id,s){var o=find(S.orders,id);if(!o)return;o.status=s;if(s==="cobrad
 var ACX=null;
 function snd(k){if(S.cfg.snd===0)return;try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!ACX)ACX=new AC();var c=ACX;if(c.resume)c.resume();var t=c.currentTime+0.02;
   function tone(f,st,du,ty,vol,f2){var o=c.createOscillator(),g=c.createGain();o.type=ty||"sine";o.frequency.setValueAtTime(f,t+st);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+st+du);
-    g.gain.setValueAtTime(0.0001,t+st);g.gain.exponentialRampToValueAtTime(vol||0.3,t+st+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+st+du);o.connect(g);g.connect(c.destination);o.start(t+st);o.stop(t+st+du+0.05)}
+    g.gain.setValueAtTime(0.0001,t+st);g.gain.exponentialRampToValueAtTime((vol||0.3)*2.5,t+st+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+st+du);o.connect(g);g.connect(c.destination);o.start(t+st);o.stop(t+st+du+0.05)}
   if(k==="ok"){tone(660,0,0.12,"sine",0.35);tone(990,0.1,0.25,"sine",0.35)}
   else{[0,0.07,0.15,0.22].forEach(function(st,i){tone(2200+i*350,st,0.18,"triangle",0.22);tone(3300+i*400,st,0.12,"sine",0.1)});tone(1400,0.32,0.35,"sine",0.12,1800)}}catch(e){}}
 function togSnd(){S.cfg.snd=S.cfg.snd===0?1:0;save();render();if(S.cfg.snd!==0)snd("ok")}
